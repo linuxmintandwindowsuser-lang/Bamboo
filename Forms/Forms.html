@@ -1,0 +1,398 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bamboo - Forms</title>
+    <link rel="icon" type="image/jpeg" href="../image/Bamboo.jpeg" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        padding: 28px 16px;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        font-family: "Comic Sans MS", "Chalkboard SE", "Trebuchet MS",
+          sans-serif;
+        background: linear-gradient(180deg, #74c267 0%, #98da8c 55%, #c5ecc0 100%);
+        color: #f4faf5;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 560px;
+        padding: 24px;
+        border-radius: 24px;
+        background: #034b2c;
+        box-shadow: 0 16px 36px rgba(3, 75, 44, 0.35);
+      }
+
+      .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 24px;
+      }
+
+      .warn {
+        margin-bottom: 16px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: #5c1919;
+        border: 2px solid #ff9a9a;
+        color: #fff2f2;
+        font-size: 13px;
+        line-height: 1.4;
+      }
+
+      label {
+        display: block;
+        margin: 10px 0 4px;
+        font-size: 13px;
+        color: #c5ecc0;
+      }
+
+      input,
+      textarea {
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid rgba(197, 236, 192, 0.35);
+        border-radius: 12px;
+        background: #02351f;
+        color: #f4faf5;
+        font-family: inherit;
+        font-size: 14px;
+      }
+
+      textarea {
+        min-height: 70px;
+        resize: vertical;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      button,
+      .btn-link {
+        padding: 10px 18px;
+        border: none;
+        border-radius: 14px;
+        background: #74c267;
+        color: #063822;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+      }
+
+      .alt {
+        background: rgba(244, 250, 245, 0.16);
+        color: #f4faf5;
+      }
+
+      .err {
+        min-height: 18px;
+        margin: 8px 0 0;
+        font-size: 13px;
+        color: #ffb3b3;
+      }
+
+      .hidden {
+        display: none;
+      }
+
+      #posts {
+        max-height: 260px;
+        overflow-y: auto;
+        margin: 14px 0;
+        padding: 10px;
+        border-radius: 14px;
+        background: #02351f;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .post {
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: #045432;
+        font-size: 14px;
+        word-break: break-word;
+      }
+
+      .meta {
+        font-size: 12px;
+        color: #b7ebc2;
+        margin-bottom: 4px;
+      }
+
+      .file-dl {
+        display: inline-block;
+        margin-top: 6px;
+        padding: 5px 10px;
+        border-radius: 10px;
+        background: #74c267;
+        color: #063822;
+        font-size: 12px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+
+      .note {
+        margin: 10px 0 0;
+        font-size: 11px;
+        color: #b7ebc2;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="top">
+        <h1>Forms</h1>
+        <a class="btn-link alt" href="../index.html">Back</a>
+      </div>
+
+      <div class="warn" role="alert">
+        <strong>Warning:</strong> There is no filter on messages or uploaded
+        files. Somebody can upload a virus—do not open or run files you do not
+        trust.
+      </div>
+
+      <section id="auth-box">
+        <label for="user-in">Username (no email needed)</label>
+        <input id="user-in" type="text" maxlength="24" autocomplete="username" />
+        <label for="pass-in">Password</label>
+        <input id="pass-in" type="password" autocomplete="current-password" />
+        <p id="auth-err" class="err" role="alert"></p>
+        <div class="row">
+          <button id="login-btn" type="button">Log In</button>
+          <button id="signup-btn" class="alt" type="button">Sign Up</button>
+        </div>
+      </section>
+
+      <section id="chat-box" class="hidden">
+        <div class="top">
+          <span>Signed in as <strong id="who"></strong></span>
+          <button id="logout-btn" class="alt" type="button">Log Out</button>
+        </div>
+        <div id="posts" aria-live="polite"></div>
+        <label for="msg-in">Message</label>
+        <textarea id="msg-in" maxlength="1000" placeholder="Say something..."></textarea>
+        <label for="file-in">Share file (optional, max 10 MB)</label>
+        <input id="file-in" type="file" />
+        <p id="post-err" class="err" role="alert"></p>
+        <div class="row">
+          <button id="post-btn" type="button">Post</button>
+        </div>
+        <p class="note">
+          Stored in this browser's IndexedDB (needs a backend to share across
+          other people's devices).
+        </p>
+      </section>
+    </main>
+
+    <script>
+      const DB_NAME = "bamboo_forms_v1";
+      const SESSION_KEY = "bamboo_forms_user";
+      const MAX_BYTES = 10 * 1024 * 1024;
+      let blobUrls = [];
+
+      const authBox = document.getElementById("auth-box");
+      const chatBox = document.getElementById("chat-box");
+      const userIn = document.getElementById("user-in");
+      const passIn = document.getElementById("pass-in");
+      const authErr = document.getElementById("auth-err");
+      const whoEl = document.getElementById("who");
+      const postsEl = document.getElementById("posts");
+      const msgIn = document.getElementById("msg-in");
+      const fileIn = document.getElementById("file-in");
+      const postErr = document.getElementById("post-err");
+
+      function openDB() {
+        return new Promise((resolve, reject) => {
+          const req = indexedDB.open(DB_NAME, 1);
+          req.onupgradeneeded = () => {
+            req.result.createObjectStore("users", { keyPath: "username" });
+            req.result.createObjectStore("posts", {
+              keyPath: "id",
+              autoIncrement: true,
+            });
+          };
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function hashPass(password, saltHex) {
+        const salt =
+          saltHex ||
+          Array.from(crypto.getRandomValues(new Uint8Array(16)))
+            .map((b) => b.toString(16).padStart(2, "0"))
+            .join("");
+        const buf = await crypto.subtle.digest(
+          "SHA-256",
+          new TextEncoder().encode(salt + ":" + password)
+        );
+        const hash = Array.from(new Uint8Array(buf))
+          .map((b) => b.toString(16).padStart(2, "0"))
+          .join("");
+        return { salt, hash };
+      }
+
+      async function dbCall(store, mode, fn) {
+        const db = await openDB();
+        return new Promise((resolve, reject) => {
+          const tx = db.transaction(store, mode);
+          const req = fn(tx.objectStore(store));
+          req.onsuccess = () => resolve(req.result);
+          req.onerror = () => reject(req.error);
+        });
+      }
+
+      async function drawPosts() {
+        blobUrls.forEach((u) => URL.revokeObjectURL(u));
+        blobUrls = [];
+        postsEl.textContent = "";
+        const list = (await dbCall("posts", "readonly", (s) => s.getAll())) || [];
+        if (!list.length) {
+          postsEl.textContent = "No posts yet.";
+          return;
+        }
+        for (const p of list) {
+          const box = document.createElement("div");
+          box.className = "post";
+          const meta = document.createElement("div");
+          meta.className = "meta";
+          meta.textContent =
+            p.author + " · " + new Date(p.createdAt).toLocaleString();
+          box.appendChild(meta);
+          if (p.text) {
+            const body = document.createElement("div");
+            body.textContent = p.text;
+            box.appendChild(body);
+          }
+          if (p.fileBlob && p.fileName) {
+            const url = URL.createObjectURL(p.fileBlob);
+            blobUrls.push(url);
+            const a = document.createElement("a");
+            a.className = "file-dl";
+            a.href = url;
+            a.download = p.fileName;
+            a.textContent =
+              "Download: " +
+              p.fileName +
+              " (" +
+              Math.max(1, Math.round(p.fileBlob.size / 1024)) +
+              " KB)";
+            box.appendChild(a);
+          }
+          postsEl.appendChild(box);
+        }
+        postsEl.scrollTop = postsEl.scrollHeight;
+      }
+
+      async function refresh() {
+        authErr.textContent = "";
+        postErr.textContent = "";
+        const user = sessionStorage.getItem(SESSION_KEY);
+        authBox.classList.toggle("hidden", Boolean(user));
+        chatBox.classList.toggle("hidden", !user);
+        if (user) {
+          whoEl.textContent = user;
+          await drawPosts();
+        }
+      }
+
+      document.getElementById("signup-btn").onclick = async () => {
+        const name = userIn.value.trim();
+        const pass = passIn.value;
+        if (name.length < 2 || pass.length < 4) {
+          authErr.textContent = "Username: 2+ chars. Password: 4+ chars.";
+          return;
+        }
+        const key = name.toLowerCase();
+        if (await dbCall("users", "readonly", (s) => s.get(key))) {
+          authErr.textContent = "That username is already taken.";
+          return;
+        }
+        const { salt, hash } = await hashPass(pass);
+        await dbCall("users", "readwrite", (s) =>
+          s.add({ username: key, displayName: name, salt, hash })
+        );
+        sessionStorage.setItem(SESSION_KEY, name);
+        passIn.value = "";
+        await refresh();
+      };
+
+      document.getElementById("login-btn").onclick = async () => {
+        const name = userIn.value.trim();
+        const pass = passIn.value;
+        const rec = await dbCall("users", "readonly", (s) =>
+          s.get(name.toLowerCase())
+        );
+        if (!rec) {
+          authErr.textContent = "Account not found. Click Sign Up first.";
+          return;
+        }
+        const { hash } = await hashPass(pass, rec.salt);
+        if (hash !== rec.hash) {
+          authErr.textContent = "Wrong password.";
+          return;
+        }
+        sessionStorage.setItem(SESSION_KEY, rec.displayName);
+        passIn.value = "";
+        await refresh();
+      };
+
+      document.getElementById("logout-btn").onclick = async () => {
+        sessionStorage.removeItem(SESSION_KEY);
+        await refresh();
+      };
+
+      document.getElementById("post-btn").onclick = async () => {
+        const author = sessionStorage.getItem(SESSION_KEY);
+        const text = msgIn.value.trim();
+        const file = (fileIn.files && fileIn.files[0]) || null;
+        if (!author || (!text && !file)) {
+          postErr.textContent = "Write a message or pick a file.";
+          return;
+        }
+        if (file && file.size > MAX_BYTES) {
+          postErr.textContent = "File must be 10 MB or smaller.";
+          return;
+        }
+        await dbCall("posts", "readwrite", (s) =>
+          s.add({
+            author,
+            text,
+            fileName: file ? file.name : null,
+            fileBlob: file,
+            createdAt: Date.now(),
+          })
+        );
+        msgIn.value = "";
+        fileIn.value = "";
+        await drawPosts();
+      };
+
+      refresh();
+    </script>
+  </body>
+</html>
