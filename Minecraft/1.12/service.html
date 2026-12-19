@@ -1,0 +1,25 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Loading Minecraft 1.12...</title>
+  </head>
+  <body style="background:#111;color:#eee;font-family:sans-serif;text-align:center;padding-top:20vh;">
+    <p>Preparing offline cache...</p>
+    <script>
+      async function boot() {
+        if ("serviceWorker" in navigator) {
+          try {
+            await navigator.serviceWorker.register("./sw.js");
+            await navigator.serviceWorker.ready;
+          } catch (err) {
+            console.error("Service worker failed:", err);
+          }
+        }
+        window.location.replace("./index.html");
+      }
+      boot();
+    </script>
+  </body>
+</html>
