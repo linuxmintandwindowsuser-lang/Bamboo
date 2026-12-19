@@ -134,7 +134,7 @@
     <main>
       <section class="grid" aria-label="Games">
         <button id="mc-112" class="tile" type="button">Minecraft 1.12</button>
-        <button class="tile placeholder" type="button" disabled>Placeholder</button>
+        <button id="forms-btn" class="tile" type="button">Forms</button>
         <button class="tile placeholder" type="button" disabled>Placeholder</button>
         <button class="tile placeholder" type="button" disabled>Placeholder</button>
         <button class="tile placeholder" type="button" disabled>Placeholder</button>
@@ -156,6 +156,7 @@
 
     <script>
       const mc112Btn = document.getElementById("mc-112");
+      const formsBtn = document.getElementById("forms-btn");
       const statusText = document.getElementById("status");
       const creditsBtn = document.getElementById("credits-btn");
       const creditsDialog = document.getElementById("credits-dialog");
@@ -193,6 +194,10 @@
           }
         }
         window.location.href = "./Minecraft/1.12/index.html";
+      });
+
+      formsBtn.addEventListener("click", () => {
+        window.location.href = "./Forms/Forms.html";
       });
 
       creditsBtn.addEventListener("click", () => {
