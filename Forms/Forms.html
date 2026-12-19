@@ -1,0 +1,379 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>Bamboo - Forms</title>
+    <link rel="icon" type="image/jpeg" href="../image/Bamboo.jpeg" />
+    <style>
+      * {
+        box-sizing: border-box;
+      }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        padding: 28px 16px;
+        display: flex;
+        justify-content: center;
+        align-items: flex-start;
+        font-family: "Comic Sans MS", "Chalkboard SE", "Trebuchet MS",
+          sans-serif;
+        background: linear-gradient(180deg, #74c267 0%, #98da8c 55%, #c5ecc0 100%);
+        color: #f4faf5;
+      }
+
+      .card {
+        width: 100%;
+        max-width: 560px;
+        padding: 24px;
+        border-radius: 24px;
+        background: #034b2c;
+        box-shadow: 0 16px 36px rgba(3, 75, 44, 0.35);
+      }
+
+      .top {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        gap: 10px;
+        margin-bottom: 14px;
+      }
+
+      h1 {
+        margin: 0;
+        font-size: 24px;
+      }
+
+      .warn {
+        margin-bottom: 16px;
+        padding: 12px 14px;
+        border-radius: 14px;
+        background: #5c1919;
+        border: 2px solid #ff9a9a;
+        color: #fff2f2;
+        font-size: 13px;
+        line-height: 1.4;
+      }
+
+      label {
+        display: block;
+        margin: 10px 0 4px;
+        font-size: 13px;
+        color: #c5ecc0;
+      }
+
+      input,
+      textarea {
+        width: 100%;
+        padding: 10px 12px;
+        border: 1px solid rgba(197, 236, 192, 0.35);
+        border-radius: 12px;
+        background: #02351f;
+        color: #f4faf5;
+        font-family: inherit;
+        font-size: 14px;
+      }
+
+      textarea {
+        min-height: 70px;
+        resize: vertical;
+      }
+
+      .row {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 10px;
+        margin-top: 12px;
+      }
+
+      button,
+      .btn-link {
+        padding: 10px 18px;
+        border: none;
+        border-radius: 14px;
+        background: #74c267;
+        color: #063822;
+        font-family: inherit;
+        font-size: 14px;
+        font-weight: 700;
+        text-decoration: none;
+        cursor: pointer;
+      }
+
+      .alt {
+        background: rgba(244, 250, 245, 0.16);
+        color: #f4faf5;
+      }
+
+      .err {
+        min-height: 18px;
+        margin: 8px 0 0;
+        font-size: 13px;
+        color: #ffb3b3;
+      }
+
+      .hidden {
+        display: none;
+      }
+
+      #posts {
+        max-height: 260px;
+        overflow-y: auto;
+        margin: 14px 0;
+        padding: 10px;
+        border-radius: 14px;
+        background: #02351f;
+        display: flex;
+        flex-direction: column;
+        gap: 10px;
+      }
+
+      .post {
+        padding: 10px 12px;
+        border-radius: 12px;
+        background: #045432;
+        font-size: 14px;
+        word-break: break-word;
+      }
+
+      .meta {
+        font-size: 12px;
+        color: #b7ebc2;
+        margin-bottom: 4px;
+      }
+
+      .file-dl {
+        display: inline-block;
+        margin-top: 6px;
+        padding: 5px 10px;
+        border-radius: 10px;
+        background: #74c267;
+        color: #063822;
+        font-size: 12px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+    </style>
+  </head>
+  <body>
+    <main class="card">
+      <div class="top">
+        <h1>Forms</h1>
+        <a class="btn-link alt" href="../index.html">Back</a>
+      </div>
+
+      <div class="warn" role="alert">
+        <strong>Warning:</strong> There is no filter on messages or uploaded
+        files. Somebody can upload a virus—do not open or run files you do not
+        trust.
+      </div>
+
+      <section id="auth-box">
+        <label for="user-in">Username (no email needed)</label>
+        <input id="user-in" type="text" maxlength="24" autocomplete="username" />
+        <label for="pass-in">Password</label>
+        <input id="pass-in" type="password" autocomplete="current-password" />
+        <p id="auth-err" class="err" role="alert"></p>
+        <div class="row">
+          <button id="login-btn" type="button">Log In</button>
+          <button id="signup-btn" class="alt" type="button">Sign Up</button>
+        </div>
+      </section>
+
+      <section id="chat-box" class="hidden">
+        <div class="top">
+          <span>Signed in as <strong id="who"></strong></span>
+          <div class="row" style="margin-top: 0">
+            <button id="refresh-btn" class="alt" type="button">Refresh</button>
+            <button id="logout-btn" class="alt" type="button">Log Out</button>
+          </div>
+        </div>
+        <div id="posts" aria-live="polite"></div>
+        <label for="msg-in">Message</label>
+        <textarea id="msg-in" maxlength="1000" placeholder="Say something..."></textarea>
+        <label for="file-in">Share file (optional, max 10 MB)</label>
+        <input id="file-in" type="file" />
+        <p id="post-err" class="err" role="alert"></p>
+        <div class="row">
+          <button id="post-btn" type="button">Post</button>
+        </div>
+      </section>
+    </main>
+
+    <script>
+      const API_BASE = "https://YOUR-SERVER-URL.example.com";
+      const TOKEN_KEY = "bamboo_forms_token";
+      const USER_KEY = "bamboo_forms_username";
+      const MAX_BYTES = 10 * 1024 * 1024;
+
+      const authBox = document.getElementById("auth-box");
+      const chatBox = document.getElementById("chat-box");
+      const userIn = document.getElementById("user-in");
+      const passIn = document.getElementById("pass-in");
+      const authErr = document.getElementById("auth-err");
+      const whoEl = document.getElementById("who");
+      const postsEl = document.getElementById("posts");
+      const msgIn = document.getElementById("msg-in");
+      const fileIn = document.getElementById("file-in");
+      const postErr = document.getElementById("post-err");
+
+      async function api(path, options = {}) {
+        const token = sessionStorage.getItem(TOKEN_KEY);
+        const headers = Object.assign(
+          { "Content-Type": "application/json" },
+          options.headers || {}
+        );
+        if (token) {
+          headers.Authorization = "Bearer " + token;
+        }
+        const res = await fetch(API_BASE + path, {
+          method: options.method || "GET",
+          headers,
+          body: options.body ? JSON.stringify(options.body) : undefined,
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) {
+          throw new Error(data.error || "Request failed (" + res.status + ")");
+        }
+        return data;
+      }
+
+      function fileToBase64(file) {
+        return new Promise((resolve, reject) => {
+          const reader = new FileReader();
+          reader.onload = () => {
+            const result = String(reader.result || "");
+            const idx = result.indexOf(",");
+            resolve(idx >= 0 ? result.slice(idx + 1) : result);
+          };
+          reader.onerror = () => reject(new Error("Could not read file."));
+          reader.readAsDataURL(file);
+        });
+      }
+
+      async function drawPosts() {
+        postsEl.textContent = "Loading...";
+        try {
+          const { posts } = await api("/api/posts");
+          postsEl.textContent = "";
+          if (!posts.length) {
+            postsEl.textContent = "No posts yet.";
+            return;
+          }
+          for (const p of posts) {
+            const box = document.createElement("div");
+            box.className = "post";
+            const meta = document.createElement("div");
+            meta.className = "meta";
+            meta.textContent =
+              p.author + " · " + new Date(p.createdAt).toLocaleString();
+            box.appendChild(meta);
+            if (p.text) {
+              const body = document.createElement("div");
+              body.textContent = p.text;
+              box.appendChild(body);
+            }
+            if (p.fileId && p.fileName) {
+              const a = document.createElement("a");
+              a.className = "file-dl";
+              a.href = API_BASE + "/api/files/" + encodeURIComponent(p.fileId);
+              a.download = p.fileName;
+              a.textContent =
+                "Download: " +
+                p.fileName +
+                " (" +
+                Math.max(1, Math.round((p.fileSize || 0) / 1024)) +
+                " KB)";
+              box.appendChild(a);
+            }
+            postsEl.appendChild(box);
+          }
+          postsEl.scrollTop = postsEl.scrollHeight;
+        } catch (err) {
+          postsEl.textContent = err.message;
+        }
+      }
+
+      async function refreshView() {
+        authErr.textContent = "";
+        postErr.textContent = "";
+        const token = sessionStorage.getItem(TOKEN_KEY);
+        const user = sessionStorage.getItem(USER_KEY);
+        authBox.classList.toggle("hidden", Boolean(token && user));
+        chatBox.classList.toggle("hidden", !(token && user));
+        if (token && user) {
+          whoEl.textContent = user;
+          await drawPosts();
+        }
+      }
+
+      async function submitAuth(endpoint) {
+        authErr.textContent = "";
+        try {
+          const data = await api(endpoint, {
+            method: "POST",
+            body: {
+              username: userIn.value.trim(),
+              password: passIn.value,
+            },
+          });
+          sessionStorage.setItem(TOKEN_KEY, data.token);
+          sessionStorage.setItem(USER_KEY, data.username);
+          passIn.value = "";
+          await refreshView();
+        } catch (err) {
+          authErr.textContent = err.message;
+        }
+      }
+
+      document.getElementById("signup-btn").onclick = () =>
+        submitAuth("/api/signup");
+      document.getElementById("login-btn").onclick = () =>
+        submitAuth("/api/login");
+      document.getElementById("refresh-btn").onclick = () => drawPosts();
+
+      document.getElementById("logout-btn").onclick = async () => {
+        try {
+          await api("/api/logout", { method: "POST" });
+        } catch {}
+        sessionStorage.removeItem(TOKEN_KEY);
+        sessionStorage.removeItem(USER_KEY);
+        await refreshView();
+      };
+
+      document.getElementById("post-btn").onclick = async () => {
+        postErr.textContent = "";
+        const text = msgIn.value.trim();
+        const file = (fileIn.files && fileIn.files[0]) || null;
+        if (!text && !file) {
+          postErr.textContent = "Write a message or pick a file.";
+          return;
+        }
+        if (file && file.size > MAX_BYTES) {
+          postErr.textContent = "File must be 10 MB or smaller.";
+          return;
+        }
+        try {
+          let fileName = null;
+          let fileData = null;
+          if (file) {
+            fileName = file.name;
+            fileData = await fileToBase64(file);
+          }
+          await api("/api/posts", {
+            method: "POST",
+            body: { text, fileName, fileData },
+          });
+          msgIn.value = "";
+          fileIn.value = "";
+          await drawPosts();
+        } catch (err) {
+          postErr.textContent = err.message;
+        }
+      };
+
+      refreshView();
+    </script>
+  </body>
+</html>
