@@ -102,20 +102,37 @@
     </main>
 
     <footer>lol</footer>
-
-    <script>
+        <script>
       const mc112Btn = document.getElementById("mc-112");
       const statusText = document.getElementById("status");
+
+      function waitForInstall(reg, timeoutMs = 4000) {
+        return new Promise((resolve) => {
+          const worker = reg.installing || reg.waiting;
+          if (!worker || reg.active) {
+            resolve();
+            return;
+          }
+          const timer = setTimeout(resolve, timeoutMs);
+          worker.addEventListener("statechange", () => {
+            if (worker.state === "activated" || worker.state === "redundant") {
+              clearTimeout(timer);
+              resolve();
+            }
+          });
+        });
+      }
 
       mc112Btn.addEventListener("click", async () => {
         mc112Btn.disabled = true;
         statusText.textContent = "Preparing offline cache...";
         if ("serviceWorker" in navigator) {
           try {
-            await navigator.serviceWorker.register("./Minecraft/1.12/sw.js", {
-              scope: "./Minecraft/1.12/",
-            });
-            await navigator.serviceWorker.ready;
+            const reg = await navigator.serviceWorker.register(
+              "./Minecraft/1.12/sw.js",
+              { scope: "./Minecraft/1.12/" }
+            );
+            await waitForInstall(reg);
           } catch (err) {
             console.error("Service worker failed:", err);
           }
