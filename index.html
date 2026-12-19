@@ -3,28 +3,69 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Loading Minecraft 1.12...</title>
+    <title>Minecraft</title>
+    <style>
+      body {
+        margin: 0;
+        min-height: 100vh;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 16px;
+        background-color: #111;
+        color: #eee;
+        font-family: sans-serif;
+      }
+
+      .hidden {
+        display: none;
+      }
+
+      button {
+        padding: 14px 28px;
+        font-size: 16px;
+        font-weight: 600;
+        color: #fff;
+        background-color: #2e7d32;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+      }
+
+      button:hover:not(:disabled) {
+        background-color: #388e3c;
+      }
+
+      button:disabled {
+        opacity: 0.6;
+        cursor: wait;
+      }
+
+      #status {
+        margin: 0;
+        font-size: 14px;
+        color: #bbb;
+      }
+    </style>
   </head>
-  <body
-    style="
-      margin: 0;
-      height: 100vh;
-      display: flex;
-      align-items: center;
-      justify-content: center;
-      background-color: #111;
-      color: #eee;
-      font-family: sans-serif;
-    "
-  >
-    <p>
-      Preparing offline mode...
-      <a href="./Minecraft/1.12/index.html" style="color: #6cf">
-        Open Minecraft 1.12
-      </a>
-    </p>
+  <body>
+    <button id="mc-btn" type="button">Minecraft</button>
+    <button id="v112-btn" class="hidden" type="button">1.12</button>
+    <p id="status"></p>
+
     <script>
-      async function boot() {
+      const mcBtn = document.getElementById("mc-btn");
+      const v112Btn = document.getElementById("v112-btn");
+      const statusText = document.getElementById("status");
+
+      mcBtn.addEventListener("click", () => {
+        v112Btn.classList.remove("hidden");
+      });
+
+      v112Btn.addEventListener("click", async () => {
+        v112Btn.disabled = true;
+        statusText.textContent = "Preparing offline cache...";
         if ("serviceWorker" in navigator) {
           try {
             await navigator.serviceWorker.register("./Minecraft/1.12/sw.js", {
@@ -35,9 +76,8 @@
             console.error("Service worker failed:", err);
           }
         }
-        window.location.replace("./Minecraft/1.12/index.html");
-      }
-      boot();
+        window.location.href = "./Minecraft/1.12/index.html";
+      });
     </script>
   </body>
 </html>
