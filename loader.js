@@ -90,7 +90,7 @@
       const xhr = (currentXHR = new XMLHttpRequest());
       cancelButton.disabled = false;
       cancelButton.style.display = "inline";
-      xhr.open("GET", "download.gz"); // change to ipfsURL
+      xxhr.open("GET", ipfsURL);
       xhr.responseType = "arraybuffer";
       xhr.addEventListener("progress", (evt) => {
         updateProgressBar(
@@ -571,7 +571,7 @@
           );
           var scriptElement = document.createElement("script");
           scriptElement.type = "text/javascript";
-          scriptElement.src = "/js/userscript/" + s;
+          scriptElement.src = "./js/userscript/" + s;
           document.head.appendChild(scriptElement);
         }
       }
