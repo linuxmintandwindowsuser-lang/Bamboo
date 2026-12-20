@@ -17,7 +17,8 @@
         display: flex;
         justify-content: center;
         align-items: flex-start;
-        font-family: "Comic Sans MS", "Chalkboard SE", "Trebuchet MS", sans-serif;
+        font-family: "Comic Sans MS", "Chalkboard SE", "Trebuchet MS",
+          sans-serif;
         background: linear-gradient(180deg, #74c267 0%, #98da8c 55%, #c5ecc0 100%);
         color: #f4faf5;
       }
@@ -115,7 +116,6 @@
         margin: 8px 0 0;
         font-size: 13px;
         color: #ffb3b3;
-        word-break: break-word;
       }
 
       .hidden {
@@ -155,6 +155,7 @@
         border-radius: 10px;
         background: #74c267;
         color: #063822;
+        font-family: inherit;
         font-size: 12px;
         font-weight: 700;
         border: none;
@@ -194,7 +195,11 @@
         </div>
         <div id="posts" aria-live="polite"></div>
         <label for="msg-in">Message</label>
-        <textarea id="msg-in" maxlength="1000" placeholder="Say something..."></textarea>
+        <textarea
+          id="msg-in"
+          maxlength="1000"
+          placeholder="Say something..."
+        ></textarea>
         <label for="file-in">Share file (optional, max 10 MB)</label>
         <input id="file-in" type="file" />
         <p id="post-err" class="err" role="alert"></p>
@@ -224,14 +229,19 @@
       const postBtn = document.getElementById("post-btn");
 
       function fakeEmail(name) {
-        return name.toLowerCase().replace(/[^a-z0-9._-]/g, "_") + "@users.bamboo1.org";
+        return (
+          name.toLowerCase().replace(/[^a-z0-9._-]/g, "_") +
+          "@users.bamboo1.org"
+        );
       }
 
       function jwtUsername(token) {
         try {
-          const b64 = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
-          const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
-          const payload = JSON.parse(atob(padded));
+          let part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+          while (part.length % 4 !== 0) {
+            part += "=";
+          }
+          const payload = JSON.parse(atob(part));
           return payload?.user_metadata?.username || "user";
         } catch {
           return "user";
@@ -253,18 +263,20 @@
         }
         const rawExp = Number(data.expires_at || 0);
         const expiresAt = rawExp
-          ? (rawExp < 1e12 ? rawExp * 1000 : rawExp)
+          ? rawExp < 1e12
+            ? rawExp * 1000
+            : rawExp
           : Date.now() + Number(data.expires_in || 3600) * 1000;
-        const s = {
+        const session = {
           access_token: data.access_token,
           refresh_token: data.refresh_token || null,
           expires_at: expiresAt,
         };
-        localStorage.setItem(SESSION_KEY, JSON.stringify(s));
-        return s;
+        localStorage.setItem(SESSION_KEY, JSON.stringify(session));
+        return session;
       }
 
-      function headers(token, extra = {}) {
+      function authHeaders(token, extra = {}) {
         return {
           apikey: SUPABASE_KEY,
           Authorization: "Bearer " + (token || SUPABASE_KEY),
@@ -273,43 +285,53 @@
       }
 
       let activeRefresh = null;
-      async function getValidToken() {
+      async function getToken() {
         const s = getSession();
         if (!s || !s.access_token) return null;
-        if (Date.now() < (s.expires_at || 0) - 60000) return s.access_token;
-        if (!s.refresh_token) return s.access_token;
+        if (Date.now() < (s.expires_at || 0) - 60000) {
+          return s.access_token;
+        }
+        if (!s.refresh_token) {
+          return s.access_token;
+        }
         if (!activeRefresh) {
           activeRefresh = fetch(
             SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token",
             {
               method: "POST",
               cache: "no-store",
-              headers: headers(null, { "Content-Type": "application/json" }),
+              headers: authHeaders(null, { "Content-Type": "application/json" }),
               body: JSON.stringify({ refresh_token: s.refresh_token }),
             }
           )
-            .then(async (r) => {
-              if (!r.ok) return null;
-              const d = await r.json();
-              const updated = saveSession(d);
-              return updated ? updated.access_token : null;
+            .then(async (res) => {
+              if (!res.ok) return null;
+              const data = await res.json().catch(() => null);
+              const saved = saveSession(data);
+              return saved ? saved.access_token : null;
             })
             .catch(() => null)
             .finally(() => {
               activeRefresh = null;
             });
         }
-        return (await activeRefresh) || s.access_token;
+        const refreshed = await activeRefresh;
+        return refreshed || s.access_token;
       }
 
       async function downloadFile(path, name) {
-        const token = await getValidToken();
+        const token = await getToken();
         const encoded = path.split("/").map(encodeURIComponent).join("/");
         const res = await fetch(
           SUPABASE_URL + "/storage/v1/object/authenticated/uploads/" + encoded,
-          { cache: "no-store", headers: headers(token) }
+          {
+            cache: "no-store",
+            headers: authHeaders(token),
+          }
         );
-        if (!res.ok) throw new Error("Download failed (" + res.status + ")");
+        if (!res.ok) {
+          throw new Error("Download failed (" + res.status + ").");
+        }
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -320,7 +342,7 @@
       }
 
       async function loadPosts() {
-        const token = await getValidToken();
+        const token = await getToken();
         if (!token) {
           render();
           return;
@@ -329,7 +351,10 @@
         const res = await fetch(
           SUPABASE_URL +
             "/rest/v1/posts?select=id,author,body,file_path,file_name,file_size,created_at&order=created_at.asc&limit=100",
-          { cache: "no-store", headers: headers(token) }
+          {
+            cache: "no-store",
+            headers: authHeaders(token),
+          }
         );
         if (res.status === 401) {
           saveSession(null);
@@ -337,8 +362,9 @@
           return;
         }
         if (!res.ok) {
+          const detail = await res.text().catch(() => "");
           postsEl.textContent =
-            "Could not load posts (" + res.status + "): " + (await res.text());
+            "Could not load posts (" + res.status + "): " + detail;
           return;
         }
         const list = await res.json();
@@ -350,28 +376,34 @@
         for (const p of list) {
           const box = document.createElement("div");
           box.className = "post";
+
           const meta = document.createElement("div");
           meta.className = "meta";
           meta.textContent =
             p.author + " · " + new Date(p.created_at).toLocaleString();
           box.appendChild(meta);
+
           if (p.body) {
             const body = document.createElement("div");
             body.textContent = p.body;
             box.appendChild(body);
           }
+
           if (p.file_path && p.file_name) {
             const btn = document.createElement("button");
             btn.type = "button";
             btn.className = "file-dl";
             const kb = Math.max(1, Math.round((p.file_size || 0) / 1024));
-            btn.textContent = "Download: " + p.file_name + " (" + kb + " KB)";
-            btn.onclick = () =>
-              downloadFile(p.file_path, p.file_name).catch(
-                (e) => (postErr.textContent = e.message)
-              );
+            btn.textContent =
+              "Download: " + p.file_name + " (" + kb + " KB)";
+            btn.onclick = () => {
+              downloadFile(p.file_path, p.file_name).catch((err) => {
+                postErr.textContent = err.message;
+              });
+            };
             box.appendChild(btn);
           }
+
           postsEl.appendChild(box);
         }
         postsEl.scrollTop = postsEl.scrollHeight;
@@ -385,7 +417,9 @@
         chatBox.classList.toggle("hidden", !s);
         if (s) {
           whoEl.textContent = jwtUsername(s.access_token);
-          loadPosts().catch((e) => (postsEl.textContent = e.message));
+          loadPosts().catch((err) => {
+            postsEl.textContent = err.message;
+          });
         }
       }
 
@@ -400,7 +434,7 @@
         const res = await fetch(SUPABASE_URL + endpoint, {
           method: "POST",
           cache: "no-store",
-          headers: headers(null, { "Content-Type": "application/json" }),
+          headers: authHeaders(null, { "Content-Type": "application/json" }),
           body: JSON.stringify({
             email: fakeEmail(username),
             password,
@@ -410,7 +444,9 @@
         const data = await res.json().catch(() => ({}));
         if (!res.ok || !data.access_token) {
           authErr.textContent =
-            data.msg || data.error_description || "Auth failed (" + res.status + ").";
+            data.msg ||
+            data.error_description ||
+            "Auth failed (" + res.status + ").";
           return;
         }
         saveSession(data);
@@ -418,31 +454,38 @@
         render();
       }
 
-      document.getElementById("signup-btn").onclick = () =>
+      document.getElementById("signup-btn").addEventListener("click", () => {
         authCall("/auth/v1/signup");
-      document.getElementById("login-btn").onclick = () =>
+      });
+
+      document.getElementById("login-btn").addEventListener("click", () => {
         authCall("/auth/v1/token?grant_type=password");
-      document.getElementById("logout-btn").onclick = () => {
+      });
+
+      document.getElementById("logout-btn").addEventListener("click", () => {
         saveSession(null);
         render();
-      };
-      document.getElementById("refresh-btn").onclick = () => render();
+      });
 
-      postBtn.onclick = async () => {
+      document.getElementById("refresh-btn").addEventListener("click", () => {
+        render();
+      });
+
+      postBtn.addEventListener("click", async () => {
         postErr.textContent = "";
-        const token = await getValidToken();
+        const token = await getToken();
         if (!token) {
           postErr.textContent = "Not logged in. Log out and sign in again.";
           return;
         }
         const text = msgIn.value.trim();
-        const selectedFile =
-          fileIn.files && fileIn.files.length > 0 ? fileIn.files[0] : null;
-        if (!text && !selectedFile) {
+        const selectedFiles = fileIn.files;
+        const file = selectedFiles && selectedFiles.length > 0 ? selectedFiles.item(0) : null;
+        if (!text && !file) {
           postErr.textContent = "Write a message or pick a file.";
           return;
         }
-        if (selectedFile && selectedFile.size > MAX_BYTES) {
+        if (file && file.size > MAX_BYTES) {
           postErr.textContent = "File must be 10 MB or smaller.";
           return;
         }
@@ -450,8 +493,8 @@
         postErr.textContent = "Sending...";
         try {
           let filePath = null;
-          if (selectedFile) {
-            const safeName = selectedFile.name.replace(/[^a-zA-Z0-9._-]/g, "_");
+          if (file) {
+            const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
             filePath = crypto.randomUUID() + "-" + safeName;
             const up = await fetch(
               SUPABASE_URL +
@@ -460,38 +503,37 @@
               {
                 method: "POST",
                 cache: "no-store",
-                headers: headers(token, {
-                  "Content-Type":
-                    selectedFile.type || "application/octet-stream",
+                headers: authHeaders(token, {
+                  "Content-Type": file.type || "application/octet-stream",
                 }),
-                body: selectedFile,
+                body: file,
               }
             );
             if (!up.ok) {
+              const detail = await up.text().catch(() => "");
               throw new Error(
-                "Upload failed (" + up.status + "): " + (await up.text())
+                "Upload failed (" + up.status + "): " + detail
               );
             }
           }
           const ins = await fetch(SUPABASE_URL + "/rest/v1/posts", {
             method: "POST",
             cache: "no-store",
-            headers: headers(token, {
+            headers: authHeaders(token, {
               "Content-Type": "application/json",
-              Prefer: "return=minimal",
+              Prefer: "return=representation",
             }),
             body: JSON.stringify({
               author: jwtUsername(token),
               body: text,
               file_path: filePath,
-              file_name: selectedFile ? selectedFile.name : null,
-              file_size: selectedFile ? selectedFile.size : null,
+              file_name: file ? file.name : null,
+              file_size: file ? file.size : null,
             }),
           });
           if (!ins.ok) {
-            throw new Error(
-              "Post failed (" + ins.status + "): " + (await ins.text())
-            );
+            const detail = await ins.text().catch(() => "");
+            throw new Error("Post failed (" + ins.status + "): " + detail);
           }
           msgIn.value = "";
           fileIn.value = "";
@@ -502,7 +544,7 @@
         } finally {
           postBtn.disabled = false;
         }
-      };
+      });
 
       render();
     </script>
