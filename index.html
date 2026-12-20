@@ -23,6 +23,11 @@
         color: #f4faf5;
       }
 
+      button {
+        font-family: "Comic Sans MS", "Chalkboard SE", "Trebuchet MS",
+          sans-serif;
+      }
+
       .grid {
         width: 100%;
         max-width: 1120px;
@@ -39,7 +44,6 @@
         border-radius: 26px;
         background-color: #034b2c;
         color: #f4faf5;
-        font-family: inherit;
         font-size: 20px;
         font-weight: 500;
         cursor: pointer;
@@ -111,12 +115,6 @@
         font-size: 15px;
       }
 
-      .js-note {
-        margin: 0 0 12px;
-        font-size: 12px;
-        color: #c5ecc0;
-      }
-
       #js-input {
         width: 100%;
         min-height: 140px;
@@ -160,7 +158,6 @@
         border-radius: 16px;
         background-color: #74c267;
         color: #063822;
-        font-family: inherit;
         font-size: 15px;
         font-weight: 700;
         cursor: pointer;
@@ -204,21 +201,17 @@
 
     <dialog id="js-dialog" aria-labelledby="js-title">
       <h2 id="js-title">JS execute</h2>
-      <p class="js-note">
-        Runs inside a sandboxed iframe with no access to your Bamboo login
-        session or site storage.
-      </p>
       <textarea
         id="js-input"
         spellcheck="false"
-        placeholder='console.log("Hello from Bamboo!");&#10;return 2 + 2;'
+        placeholder="Type JS Here..."
       ></textarea>
       <div class="btn-row">
         <button id="js-run" class="action-btn" type="button">Run</button>
         <button id="js-clear" class="action-btn alt" type="button">Clear</button>
         <button id="js-close" class="action-btn alt" type="button">Close</button>
       </div>
-      <pre id="js-output" aria-live="polite">Output will appear here.</pre>
+      <pre id="js-output" aria-live="polite"></pre>
     </dialog>
 
     <dialog id="credits-dialog" aria-labelledby="credits-title">
@@ -244,9 +237,6 @@
       const creditsBtn = document.getElementById("credits-btn");
       const creditsDialog = document.getElementById("credits-dialog");
       const closeCreditsBtn = document.getElementById("close-credits");
-
-      let sandboxFrame = null;
-      let runCounter = 0;
 
       function waitForInstall(reg, timeoutMs = 4000) {
         return new Promise((resolve) => {
@@ -286,56 +276,64 @@
         window.location.href = "./Forms/Forms.html";
       });
 
-      const runnerDoc = `<!DOCTYPE html>
-<html><body><script>
-function fmt(val) {
-  if (typeof val === "string") return val;
-  if (val === undefined) return "undefined";
-  try { return JSON.stringify(val, null, 2); } catch { return String(val); }
-}
-window.addEventListener("message", async (event) => {
-  const data = event.data;
-  if (!data || data.type !== "run") return;
-  const logs = [];
-  const oldLog = console.log;
-  const oldErr = console.error;
-  console.log = (...args) => logs.push(args.map(fmt).join(" "));
-  console.error = (...args) => logs.push("Error: " + args.map(fmt).join(" "));
-  try {
-    const AsyncFn = Object.getPrototypeOf(async function () {}).constructor;
-    const fn = new AsyncFn(data.code);
-    const result = await fn();
-    if (result !== undefined) logs.push("=> " + fmt(result));
-    parent.postMessage({ type: "done", id: data.id, text: logs.join("\\n") || "(no output)" }, "*");
-  } catch (err) {
-    logs.push(String(err));
-    parent.postMessage({ type: "done", id: data.id, text: logs.join("\\n") }, "*");
-  } finally {
-    console.log = oldLog;
-    console.error = oldErr;
-  }
-});
-<\/script></body></html>`;
-
-      window.addEventListener("message", (event) => {
-        if (!sandboxFrame || event.source !== sandboxFrame.contentWindow) return;
-        const msg = event.data;
-        if (msg && msg.type === "done" && msg.id === runCounter) {
-          jsOutput.textContent = msg.text;
+      function formatValue(val) {
+        if (typeof val === "string") return val;
+        if (val === undefined) return "undefined";
+        try {
+          return JSON.stringify(val, null, 2);
+        } catch {
+          return String(val);
         }
-      });
+      }
 
-      function runSandboxedCode(code) {
-        if (sandboxFrame) sandboxFrame.remove();
-        const id = ++runCounter;
-        sandboxFrame = document.createElement("iframe");
-        sandboxFrame.setAttribute("sandbox", "allow-scripts");
-        sandboxFrame.style.display = "none";
-        sandboxFrame.srcdoc = runnerDoc;
-        sandboxFrame.addEventListener("load", () => {
-          sandboxFrame.contentWindow.postMessage({ type: "run", id, code }, "*");
-        });
-        document.body.appendChild(sandboxFrame);
+      async function runClientCode(code) {
+        const logs = [];
+        const oldLog = console.log;
+        const oldWarn = console.warn;
+        const oldError = console.error;
+        const oldInfo = console.info;
+
+        const pushLog = (prefix, args) => {
+          const line = args.map(formatValue).join(" ");
+          logs.push(prefix ? prefix + line : line);
+          jsOutput.textContent = logs.join("\n");
+        };
+
+        console.log = (...args) => {
+          oldLog.apply(console, args);
+          pushLog("", args);
+        };
+        console.info = (...args) => {
+          oldInfo.apply(console, args);
+          pushLog("", args);
+        };
+        console.warn = (...args) => {
+          oldWarn.apply(console, args);
+          pushLog("Warn: ", args);
+        };
+        console.error = (...args) => {
+          oldError.apply(console, args);
+          pushLog("Error: ", args);
+        };
+
+        jsOutput.textContent = "";
+        try {
+          const AsyncFn = Object.getPrototypeOf(async function () {}).constructor;
+          const fn = new AsyncFn(code);
+          const result = await fn();
+          if (result !== undefined) {
+            logs.push("=> " + formatValue(result));
+          }
+          jsOutput.textContent = logs.join("\n") || "(no output)";
+        } catch (err) {
+          logs.push(String(err));
+          jsOutput.textContent = logs.join("\n");
+        } finally {
+          console.log = oldLog;
+          console.warn = oldWarn;
+          console.error = oldError;
+          console.info = oldInfo;
+        }
       }
 
       jsBtn.addEventListener("click", () => {
@@ -343,13 +341,12 @@ window.addEventListener("message", async (event) => {
       });
 
       jsRun.addEventListener("click", () => {
-        jsOutput.textContent = "Running...";
-        runSandboxedCode(jsInput.value);
+        runClientCode(jsInput.value);
       });
 
       jsClear.addEventListener("click", () => {
         jsInput.value = "";
-        jsOutput.textContent = "Output will appear here.";
+        jsOutput.textContent = "";
       });
 
       jsClose.addEventListener("click", () => {
