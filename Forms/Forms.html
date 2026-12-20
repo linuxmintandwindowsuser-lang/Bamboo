@@ -17,7 +17,8 @@
         display: flex;
         justify-content: center;
         align-items: flex-start;
-        font-family: "Comic Sans MS", "Chalkboard SE", "Trebuchet MS", sans-serif;
+        font-family: "Comic Sans MS", "Chalkboard SE", "Trebuchet MS",
+          sans-serif;
         background: linear-gradient(180deg, #74c267 0%, #98da8c 55%, #c5ecc0 100%);
         color: #f4faf5;
       }
@@ -210,7 +211,6 @@
       const SUPABASE_KEY = "sb_publishable_AGdKL5NPBK78U6iER453wg_wo8jdJOW";
       const SESSION_KEY = "bamboo_sb_session";
       const MAX_BYTES = 10 * 1024 * 1024;
-      const REFRESH_SKEW_MS = 60 * 1000;
 
       const authBox = document.getElementById("auth-box");
       const chatBox = document.getElementById("chat-box");
@@ -224,79 +224,45 @@
       const postErr = document.getElementById("post-err");
       const postBtn = document.getElementById("post-btn");
 
-      let inFlightRefresh = null;
-
       function fakeEmail(name) {
-        const clean = name.toLowerCase().replace(/[^a-z0-9._-]/g, "_");
-        return clean + "@users.bamboo1.org";
+        return name.toLowerCase().replace(/[^a-z0-9._-]/g, "_") + "@users.bamboo1.org";
       }
 
-      function normalizeExpiry(rawExp, expiresIn) {
-        if (typeof rawExp === "number" && Number.isFinite(rawExp) && rawExp > 0) {
-          return rawExp < 1e12 ? rawExp * 1000 : rawExp;
-        }
-        const secs = typeof expiresIn === "number" && expiresIn > 0 ? expiresIn : 3600;
-        return Date.now() + secs * 1000;
-      }
-
-      function decodeJwtUsername(token) {
+      function jwtUsername(token) {
         try {
-          const parts = String(token || "").split(".");
-          if (parts.length < 2) return null;
-          const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-          const padded = b64 + "=".repeat((4 - (b64.length % 4)) % 4);
+          const part = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+          const padded = part + "=".repeat((4 - (part.length % 4)) % 4);
           const payload = JSON.parse(atob(padded));
-          const metaName = payload?.user_metadata?.username;
-          if (typeof metaName === "string" && metaName.trim()) {
-            return metaName.trim().slice(0, 24);
-          }
-          if (typeof payload?.email === "string" && payload.email.includes("@")) {
-            return payload.email.split("@")[0].slice(0, 24);
-          }
-          return null;
+          return payload?.user_metadata?.username || "user";
         } catch {
-          return null;
+          return "user";
         }
       }
 
       function getSession() {
         try {
-          const parsed = JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
-          if (!parsed || !parsed.access_token) return null;
-          return {
-            access_token: parsed.access_token,
-            refresh_token: parsed.refresh_token || null,
-            expires_at: normalizeExpiry(parsed.expires_at, parsed.expires_in),
-            username:
-              decodeJwtUsername(parsed.access_token) ||
-              parsed.username ||
-              "user",
-          };
+          return JSON.parse(localStorage.getItem(SESSION_KEY) || "null");
         } catch {
           return null;
         }
       }
 
-      function saveSession(session) {
-        if (session) {
-          localStorage.setItem(SESSION_KEY, JSON.stringify(session));
-        } else {
+      function saveSession(data) {
+        if (!data || !data.access_token) {
           localStorage.removeItem(SESSION_KEY);
+          return null;
         }
-      }
-
-      function buildSession(data, fallbackUser) {
-        const token = data.access_token;
-        return {
-          access_token: token,
+        const s = {
+          access_token: data.access_token,
           refresh_token: data.refresh_token || null,
-          expires_at: normalizeExpiry(data.expires_at, data.expires_in),
-          username:
-            decodeJwtUsername(token) ||
-            data.user?.user_metadata?.username ||
-            fallbackUser ||
-            "user",
+          expires_at: data.expires_at
+            ? data.expires_at < 1e12
+              ? data.expires_at * 1000
+              : data.expires_at
+            : Date.now() + (data.expires_in || 3600) * 1000,
         };
+        localStorage.setItem(SESSION_KEY, JSON.stringify(s));
+        return s;
       }
 
       function headers(token, extra = {}) {
@@ -307,115 +273,43 @@
         };
       }
 
-      async function runWithLock(fn) {
-        if (navigator.locks && typeof navigator.locks.request === "function") {
-          return navigator.locks.request("bamboo_sb_refresh", fn);
-        }
-        return fn();
-      }
-
-      async function refreshSession(failedToken) {
-        if (inFlightRefresh) return inFlightRefresh;
-        inFlightRefresh = runWithLock(async () => {
-          const current = getSession();
-          if (!current) return null;
-          if (
-            failedToken &&
-            current.access_token !== failedToken &&
-            current.expires_at - Date.now() > REFRESH_SKEW_MS
-          ) {
-            return current;
-          }
-          if (!current.refresh_token) return current;
-          try {
-            const res = await fetch(
-              SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token",
-              {
-                method: "POST",
-                headers: headers(null, { "Content-Type": "application/json" }),
-                body: JSON.stringify({ refresh_token: current.refresh_token }),
-              }
-            );
-            if (res.status === 400 || res.status === 401) {
-              const latest = getSession();
-              if (latest && latest.refresh_token !== current.refresh_token) {
-                return latest;
-              }
-              saveSession(null);
-              return null;
-            }
-            if (!res.ok) return current;
-            const data = await res.json().catch(() => null);
-            if (!data || !data.access_token) return current;
-            const updated = buildSession(data, current.username);
-            saveSession(updated);
-            return updated;
-          } catch {
-            return current;
-          }
-        }).finally(() => {
-          inFlightRefresh = null;
-        });
-        return inFlightRefresh;
-      }
-
-      async function ensureSession() {
+      let refreshPromise = null;
+      async function getValidToken() {
         const s = getSession();
-        if (!s) return null;
-        if (s.expires_at - Date.now() <= REFRESH_SKEW_MS && s.refresh_token) {
-          return refreshSession(s.access_token);
+        if (!s || !s.access_token) return null;
+        if (Date.now() < (s.expires_at || 0) - 60000) return s.access_token;
+        if (!s.refresh_token) return s.access_token;
+        if (!refreshPromise) {
+          refreshPromise = fetch(
+            SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token",
+            {
+              method: "POST",
+              headers: headers(null, { "Content-Type": "application/json" }),
+              body: JSON.stringify({ refresh_token: s.refresh_token }),
+            }
+          )
+            .then(async (r) => {
+              if (!r.ok) return null;
+              const d = await r.json();
+              const updated = saveSession(d);
+              return updated ? updated.access_token : null;
+            })
+            .catch(() => null)
+            .finally(() => {
+              refreshPromise = null;
+            });
         }
-        return s;
-      }
-
-      async function authedFetch(url, options = {}) {
-        let s = await ensureSession();
-        if (!s) return { session: null, res: null };
-        let res = await fetch(url, {
-          ...options,
-          headers: headers(s.access_token, options.headers || {}),
-        });
-        if (res.status === 401 && s.refresh_token) {
-          const refreshed = await refreshSession(s.access_token);
-          if (!refreshed) return { session: null, res };
-          s = refreshed;
-          res = await fetch(url, {
-            ...options,
-            headers: headers(s.access_token, options.headers || {}),
-          });
-        }
-        return { session: s, res };
-      }
-
-      async function readErrorText(res, fallback) {
-        try {
-          const data = await res.json();
-          return (
-            data.message ||
-            data.msg ||
-            data.error_description ||
-            data.details ||
-            data.error ||
-            fallback
-          );
-        } catch {
-          return fallback;
-        }
+        return (await refreshPromise) || s.access_token;
       }
 
       async function downloadFile(path, name) {
+        const token = await getValidToken();
         const encoded = path.split("/").map(encodeURIComponent).join("/");
-        const { session, res } = await authedFetch(
-          SUPABASE_URL + "/storage/v1/object/authenticated/uploads/" + encoded
+        const res = await fetch(
+          SUPABASE_URL + "/storage/v1/object/authenticated/uploads/" + encoded,
+          { headers: headers(token) }
         );
-        if (!session) {
-          render();
-          return;
-        }
-        if (!res.ok) {
-          const msg = await readErrorText(res, "Download failed (" + res.status + ").");
-          throw new Error(msg);
-        }
+        if (!res.ok) throw new Error("Download failed (" + res.status + ")");
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
@@ -426,22 +320,25 @@
       }
 
       async function loadPosts() {
-        postsEl.textContent = "Loading...";
-        const { session, res } = await authedFetch(
-          SUPABASE_URL +
-            "/rest/v1/posts?select=id,author,body,file_path,file_name,file_size,created_at&order=created_at.asc&limit=100"
-        );
-        if (!session) {
+        const token = await getValidToken();
+        if (!token) {
           render();
           return;
         }
-        whoEl.textContent = session.username;
+        postsEl.textContent = "Loading...";
+        const res = await fetch(
+          SUPABASE_URL +
+            "/rest/v1/posts?select=id,author,body,file_path,file_name,file_size,created_at&order=created_at.asc&limit=100",
+          { headers: headers(token) }
+        );
+        if (res.status === 401) {
+          saveSession(null);
+          render();
+          return;
+        }
         if (!res.ok) {
-          const msg = await readErrorText(
-            res,
-            "Could not load posts (" + res.status + ")."
-          );
-          postsEl.textContent = msg;
+          postsEl.textContent =
+            "Could not load posts (" + res.status + "): " + (await res.text());
           return;
         }
         const list = await res.json();
@@ -487,8 +384,8 @@
         authBox.classList.toggle("hidden", Boolean(s));
         chatBox.classList.toggle("hidden", !s);
         if (s) {
-          whoEl.textContent = s.username;
-          loadPosts();
+          whoEl.textContent = jwtUsername(s.access_token);
+          loadPosts().catch((e) => (postsEl.textContent = e.message));
         }
       }
 
@@ -500,50 +397,47 @@
           authErr.textContent = "Username: 2+ chars. Password: 6+ chars.";
           return;
         }
-        try {
-          const res = await fetch(SUPABASE_URL + endpoint, {
-            method: "POST",
-            headers: headers(null, { "Content-Type": "application/json" }),
-            body: JSON.stringify({
-              email: fakeEmail(username),
-              password,
-              data: { username },
-            }),
-          });
-          const data = await res.json().catch(() => ({}));
-          if (!res.ok || !data.access_token) {
-            authErr.textContent =
-              data.msg ||
-              data.error_description ||
-              "Auth failed (" + res.status + ").";
-            return;
-          }
-          saveSession(buildSession(data, username));
-          passIn.value = "";
-          render();
-        } catch (err) {
-          authErr.textContent = err.message || "Network error during sign-in.";
+        const res = await fetch(SUPABASE_URL + endpoint, {
+          method: "POST",
+          headers: headers(null, { "Content-Type": "application/json" }),
+          body: JSON.stringify({
+            email: fakeEmail(username),
+            password,
+            data: { username },
+          }),
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok || !data.access_token) {
+          authErr.textContent =
+            data.msg ||
+            data.error_description ||
+            "Auth failed (" + res.status + ").";
+          return;
         }
+        saveSession(data);
+        passIn.value = "";
+        render();
       }
 
-      document.getElementById("signup-btn").addEventListener("click", () => {
+      document.getElementById("signup-btn").onclick = () =>
         authCall("/auth/v1/signup");
-      });
-      document.getElementById("login-btn").addEventListener("click", () => {
+      document.getElementById("login-btn").onclick = () =>
         authCall("/auth/v1/token?grant_type=password");
-      });
-      document.getElementById("logout-btn").addEventListener("click", () => {
+      document.getElementById("logout-btn").onclick = () => {
         saveSession(null);
         render();
-      });
-      document.getElementById("refresh-btn").addEventListener("click", () => {
-        render();
-      });
+      };
+      document.getElementById("refresh-btn").onclick = () => render();
 
-      postBtn.addEventListener("click", async () => {
+      postBtn.onclick = async () => {
         postErr.textContent = "";
+        const token = await getValidToken();
+        if (!token) {
+          postErr.textContent = "Not logged in. Log out and sign in again.";
+          return;
+        }
         const text = msgIn.value.trim();
-        const file = (fileIn.files && fileIn.files[0]) || null;
+        const file = fileIn.files[0] || null;
         if (!text && !file) {
           postErr.textContent = "Write a message or pick a file.";
           return;
@@ -557,74 +451,53 @@
           let filePath = null;
           if (file) {
             const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
-            const id =
-              window.crypto && typeof crypto.randomUUID === "function"
-                ? crypto.randomUUID()
-                : String(Date.now()) + "-" + Math.random().toString(16).slice(2);
-            filePath = id + "-" + safeName;
-            const up = await authedFetch(
+            filePath = crypto.randomUUID() + "-" + safeName;
+            const up = await fetch(
               SUPABASE_URL +
                 "/storage/v1/object/uploads/" +
                 encodeURIComponent(filePath),
               {
                 method: "POST",
-                headers: {
+                headers: headers(token, {
                   "Content-Type": file.type || "application/octet-stream",
-                },
+                }),
                 body: file,
               }
             );
-            if (!up.session) {
-              render();
-              return;
-            }
-            if (!up.res.ok) {
-              const msg = await readErrorText(
-                up.res,
-                "Upload failed (" + up.res.status + ")."
+            if (!up.ok) {
+              throw new Error(
+                "Upload failed (" + up.status + "): " + (await up.text())
               );
-              throw new Error(msg);
             }
           }
-          const s = await ensureSession();
-          if (!s) {
-            render();
-            return;
-          }
-          const ins = await authedFetch(SUPABASE_URL + "/rest/v1/posts", {
+          const ins = await fetch(SUPABASE_URL + "/rest/v1/posts", {
             method: "POST",
-            headers: {
+            headers: headers(token, {
               "Content-Type": "application/json",
               Prefer: "return=minimal",
-            },
+            }),
             body: JSON.stringify({
-              author: s.username,
+              author: jwtUsername(token),
               body: text,
               file_path: filePath,
               file_name: file ? file.name : null,
               file_size: file ? file.size : null,
             }),
           });
-          if (!ins.session) {
-            render();
-            return;
-          }
-          if (!ins.res.ok) {
-            const msg = await readErrorText(
-              ins.res,
-              "Post failed (" + ins.res.status + ")."
+          if (!ins.ok) {
+            throw new Error(
+              "Post failed (" + ins.status + "): " + (await ins.text())
             );
-            throw new Error(msg);
           }
           msgIn.value = "";
           fileIn.value = "";
           await loadPosts();
         } catch (err) {
-          postErr.textContent = err.message || "Could not send post.";
+          postErr.textContent = err.message;
         } finally {
           postBtn.disabled = false;
         }
-      });
+      };
 
       render();
     </script>
