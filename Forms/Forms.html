@@ -210,7 +210,7 @@
       const SUPABASE_KEY = "sb_publishable_AGdKL5NPBK78U6iER453wg_wo8jdJOW";
       const SESSION_KEY = "bamboo_sb_session";
       const MAX_BYTES = 10 * 1024 * 1024;
-      const REFRESH_MARGIN_MS = 60 * 1000;
+      const REFRESH_SKEW_MS = 60 * 1000;
 
       const authBox = document.getElementById("auth-box");
       const chatBox = document.getElementById("chat-box");
@@ -244,17 +244,23 @@
         else localStorage.removeItem(SESSION_KEY);
       }
 
-      function buildSession(data, fallbackUsername) {
-        const expiresInSec = Number(data.expires_in) || 3600;
-        const expiresAt = data.expires_at
-          ? Number(data.expires_at) * 1000
-          : Date.now() + expiresInSec * 1000;
-        return {
+      function normalizeExpiresAt(data) {
+        if (typeof data.expires_at === "number") {
+          return data.expires_at > 1e12 ? data.expires_at : data.expires_at * 1000;
+        }
+        const secs = typeof data.expires_in === "number" ? data.expires_in : 3600;
+        return Date.now() + secs * 1000;
+      }
+
+      function storeAuthPayload(data, fallbackUsername) {
+        const session = {
           access_token: data.access_token,
-          refresh_token: data.refresh_token || null,
-          expires_at: expiresAt,
+          refresh_token: data.refresh_token,
+          expires_at: normalizeExpiresAt(data),
           username: data.user?.user_metadata?.username || fallbackUsername,
         };
+        saveSession(session);
+        return session;
       }
 
       function headers(token, extra = {}) {
@@ -265,68 +271,118 @@
         };
       }
 
-      async function refreshSession(current) {
-        if (!current || !current.refresh_token) return null;
-        if (refreshPromise) return refreshPromise;
-        refreshPromise = (async () => {
+      async function doRefresh(usedRefreshToken) {
+        const run = async () => {
+          const latest = getSession();
+          if (!latest) return null;
+          if (
+            latest.refresh_token &&
+            latest.refresh_token !== usedRefreshToken &&
+            latest.expires_at > Date.now() + REFRESH_SKEW_MS
+          ) {
+            return latest;
+          }
+          const tokenToUse = latest.refresh_token;
+          if (!tokenToUse) return null;
+
+          let res;
           try {
-            const res = await fetch(
+            res = await fetch(
               SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token",
               {
                 method: "POST",
                 headers: headers(null, { "Content-Type": "application/json" }),
-                body: JSON.stringify({ refresh_token: current.refresh_token }),
+                body: JSON.stringify({ refresh_token: tokenToUse }),
               }
             );
-            const data = await res.json().catch(() => ({}));
-            if (!res.ok || !data.access_token) {
-              saveSession(null);
-              return null;
-            }
-            const next = buildSession(data, current.username);
-            saveSession(next);
-            return next;
           } catch {
-            return current;
-          } finally {
-            refreshPromise = null;
+            return latest;
           }
-        })();
+
+          if (res.ok) {
+            const data = await res.json().catch(() => null);
+            if (data && data.access_token) {
+              return storeAuthPayload(data, latest.username);
+            }
+            return latest;
+          }
+
+          // Re-check in case another tab rotated the refresh token right before us
+          const after = getSession();
+          if (after && after.refresh_token && after.refresh_token !== tokenToUse) {
+            return after;
+          }
+
+          if (res.status === 400 || res.status === 401 || res.status === 403) {
+            const errData = await res.json().catch(() => ({}));
+            const code = String(errData.error_code || errData.error || "");
+            if (code.includes("already_used")) {
+              await new Promise((r) => setTimeout(r, 250));
+              const retryCheck = getSession();
+              if (
+                retryCheck &&
+                retryCheck.refresh_token &&
+                retryCheck.refresh_token !== tokenToUse
+              ) {
+                return retryCheck;
+              }
+            }
+            saveSession(null);
+            return null;
+          }
+
+          return latest;
+        };
+
+        if (navigator.locks && navigator.locks.request) {
+          return navigator.locks.request("bamboo_sb_refresh", run);
+        }
+        return run();
+      }
+
+      async function getValidSession(forceRefresh = false) {
+        const current = getSession();
+        if (!current) return null;
+        const expMs =
+          typeof current.expires_at === "number"
+            ? current.expires_at > 1e12
+              ? current.expires_at
+              : current.expires_at * 1000
+            : 0;
+        const needsRefresh =
+          forceRefresh || !expMs || Date.now() >= expMs - REFRESH_SKEW_MS;
+        if (!needsRefresh) return current;
+
+        if (!refreshPromise) {
+          refreshPromise = doRefresh(current.refresh_token).finally(() => {
+            refreshPromise = null;
+          });
+        }
         return refreshPromise;
       }
 
-      async function ensureSession(forceRefresh = false) {
-        const s = getSession();
-        if (!s) return null;
-        const expiringSoon =
-          !s.expires_at || Date.now() + REFRESH_MARGIN_MS >= s.expires_at;
-        if ((forceRefresh || expiringSoon) && s.refresh_token) {
-          return await refreshSession(s);
-        }
-        return s;
-      }
-
       async function authedFetch(url, options = {}) {
-        let s = await ensureSession(false);
-        if (!s) return { session: null, res: null };
+        let session = await getValidSession(false);
+        if (!session) return { res: null, session: null };
+        const extra = options.headers || {};
         let res = await fetch(url, {
           ...options,
-          headers: headers(s.access_token, options.headers || {}),
+          headers: headers(session.access_token, extra),
         });
-        if (res.status === 401 && s.refresh_token) {
-          s = await ensureSession(true);
-          if (!s) return { session: null, res };
+        if (res.status === 401 || res.status === 403) {
+          session = await getValidSession(true);
+          if (!session) return { res: null, session: null };
           res = await fetch(url, {
             ...options,
-            headers: headers(s.access_token, options.headers || {}),
+            headers: headers(session.access_token, extra),
           });
         }
-        return { session: s, res };
+        return { res, session };
       }
 
       async function downloadFile(path, name) {
         const encoded = path.split("/").map(encodeURIComponent).join("/");
-        const { session, res } = await authedFetch(
+        const { res, session } = await authedFetch(
           SUPABASE_URL + "/storage/v1/object/authenticated/uploads/" + encoded
         );
         if (!session) {
@@ -345,12 +401,11 @@
 
       async function loadPosts() {
         postsEl.textContent = "Loading...";
-        const { session, res } = await authedFetch(
+        const { res, session } = await authedFetch(
           SUPABASE_URL +
             "/rest/v1/posts?select=id,author,body,file_path,file_name,file_size,created_at&order=created_at.asc&limit=100"
         );
-        if (!session || (res && res.status === 401)) {
-          saveSession(null);
+        if (!session) {
           render();
           return;
         }
@@ -397,7 +452,7 @@
       async function render() {
         authErr.textContent = "";
         postErr.textContent = "";
-        const s = await ensureSession(false);
+        const s = await getValidSession(false);
         authBox.classList.toggle("hidden", Boolean(s));
         chatBox.classList.toggle("hidden", !s);
         if (s) {
@@ -405,6 +460,12 @@
           await loadPosts();
         }
       }
+
+      window.addEventListener("storage", (e) => {
+        if (e.key === SESSION_KEY) {
+          render();
+        }
+      });
 
       async function authCall(endpoint) {
         authErr.textContent = "";
@@ -431,7 +492,7 @@
             "Auth failed (" + res.status + ").";
           return;
         }
-        saveSession(buildSession(data, username));
+        storeAuthPayload(data, username);
         passIn.value = "";
         await render();
       }
@@ -448,7 +509,7 @@
 
       postBtn.onclick = async () => {
         postErr.textContent = "";
-        const s = await ensureSession(false);
+        const s = await getValidSession(false);
         if (!s) {
           render();
           return;
@@ -469,7 +530,7 @@
           if (file) {
             const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
             filePath = crypto.randomUUID() + "-" + safeName;
-            const { session: upSession, res: up } = await authedFetch(
+            const { res: up, session: afterUp } = await authedFetch(
               SUPABASE_URL +
                 "/storage/v1/object/uploads/" +
                 encodeURIComponent(filePath),
@@ -481,13 +542,13 @@
                 body: file,
               }
             );
-            if (!upSession) {
+            if (!afterUp) {
               render();
               return;
             }
             if (!up.ok) throw new Error("Upload failed (" + up.status + ").");
           }
-          const { session: insSession, res: ins } = await authedFetch(
+          const { res: ins, session: afterIns } = await authedFetch(
             SUPABASE_URL + "/rest/v1/posts",
             {
               method: "POST",
@@ -504,7 +565,7 @@
               }),
             }
           );
-          if (!insSession) {
+          if (!afterIns) {
             render();
             return;
           }
