@@ -210,6 +210,7 @@
       const SUPABASE_KEY = "sb_publishable_AGdKL5NPBK78U6iER453wg_wo8jdJOW";
       const SESSION_KEY = "bamboo_sb_session";
       const MAX_BYTES = 10 * 1024 * 1024;
+      const REFRESH_MARGIN_MS = 60 * 1000;
 
       const authBox = document.getElementById("auth-box");
       const chatBox = document.getElementById("chat-box");
@@ -222,6 +223,8 @@
       const fileIn = document.getElementById("file-in");
       const postErr = document.getElementById("post-err");
       const postBtn = document.getElementById("post-btn");
+
+      let refreshPromise = null;
 
       function fakeEmail(name) {
         const clean = name.toLowerCase().replace(/[^a-z0-9._-]/g, "_");
@@ -241,6 +244,19 @@
         else localStorage.removeItem(SESSION_KEY);
       }
 
+      function buildSession(data, fallbackUsername) {
+        const expiresInSec = Number(data.expires_in) || 3600;
+        const expiresAt = data.expires_at
+          ? Number(data.expires_at) * 1000
+          : Date.now() + expiresInSec * 1000;
+        return {
+          access_token: data.access_token,
+          refresh_token: data.refresh_token || null,
+          expires_at: expiresAt,
+          username: data.user?.user_metadata?.username || fallbackUsername,
+        };
+      }
+
       function headers(token, extra = {}) {
         return {
           apikey: SUPABASE_KEY,
@@ -249,12 +265,74 @@
         };
       }
 
-      async function downloadFile(path, name, token) {
+      async function refreshSession(current) {
+        if (!current || !current.refresh_token) return null;
+        if (refreshPromise) return refreshPromise;
+        refreshPromise = (async () => {
+          try {
+            const res = await fetch(
+              SUPABASE_URL + "/auth/v1/token?grant_type=refresh_token",
+              {
+                method: "POST",
+                headers: headers(null, { "Content-Type": "application/json" }),
+                body: JSON.stringify({ refresh_token: current.refresh_token }),
+              }
+            );
+            const data = await res.json().catch(() => ({}));
+            if (!res.ok || !data.access_token) {
+              saveSession(null);
+              return null;
+            }
+            const next = buildSession(data, current.username);
+            saveSession(next);
+            return next;
+          } catch {
+            return current;
+          } finally {
+            refreshPromise = null;
+          }
+        })();
+        return refreshPromise;
+      }
+
+      async function ensureSession(forceRefresh = false) {
+        const s = getSession();
+        if (!s) return null;
+        const expiringSoon =
+          !s.expires_at || Date.now() + REFRESH_MARGIN_MS >= s.expires_at;
+        if ((forceRefresh || expiringSoon) && s.refresh_token) {
+          return await refreshSession(s);
+        }
+        return s;
+      }
+
+      async function authedFetch(url, options = {}) {
+        let s = await ensureSession(false);
+        if (!s) return { session: null, res: null };
+        let res = await fetch(url, {
+          ...options,
+          headers: headers(s.access_token, options.headers || {}),
+        });
+        if (res.status === 401 && s.refresh_token) {
+          s = await ensureSession(true);
+          if (!s) return { session: null, res };
+          res = await fetch(url, {
+            ...options,
+            headers: headers(s.access_token, options.headers || {}),
+          });
+        }
+        return { session: s, res };
+      }
+
+      async function downloadFile(path, name) {
         const encoded = path.split("/").map(encodeURIComponent).join("/");
-        const res = await fetch(
-          SUPABASE_URL + "/storage/v1/object/authenticated/uploads/" + encoded,
-          { headers: headers(token) }
+        const { session, res } = await authedFetch(
+          SUPABASE_URL + "/storage/v1/object/authenticated/uploads/" + encoded
         );
+        if (!session) {
+          render();
+          return;
+        }
         if (!res.ok) throw new Error("Download failed (" + res.status + ")");
         const blob = await res.blob();
         const url = URL.createObjectURL(blob);
@@ -265,14 +343,13 @@
         setTimeout(() => URL.revokeObjectURL(url), 5000);
       }
 
-      async function loadPosts(session) {
+      async function loadPosts() {
         postsEl.textContent = "Loading...";
-        const res = await fetch(
+        const { session, res } = await authedFetch(
           SUPABASE_URL +
-            "/rest/v1/posts?select=id,author,body,file_path,file_name,file_size,created_at&order=created_at.asc&limit=100",
-          { headers: headers(session.access_token) }
+            "/rest/v1/posts?select=id,author,body,file_path,file_name,file_size,created_at&order=created_at.asc&limit=100"
         );
-        if (res.status === 401) {
+        if (!session || (res && res.status === 401)) {
           saveSession(null);
           render();
           return;
@@ -307,7 +384,7 @@
             const kb = Math.max(1, Math.round((p.file_size || 0) / 1024));
             btn.textContent = "Download: " + p.file_name + " (" + kb + " KB)";
             btn.onclick = () =>
-              downloadFile(p.file_path, p.file_name, session.access_token).catch(
+              downloadFile(p.file_path, p.file_name).catch(
                 (e) => (postErr.textContent = e.message)
               );
             box.appendChild(btn);
@@ -317,15 +394,15 @@
         postsEl.scrollTop = postsEl.scrollHeight;
       }
 
-      function render() {
+      async function render() {
         authErr.textContent = "";
         postErr.textContent = "";
-        const s = getSession();
+        const s = await ensureSession(false);
         authBox.classList.toggle("hidden", Boolean(s));
         chatBox.classList.toggle("hidden", !s);
         if (s) {
           whoEl.textContent = s.username;
-          loadPosts(s);
+          await loadPosts();
         }
       }
 
@@ -354,12 +431,9 @@
             "Auth failed (" + res.status + ").";
           return;
         }
-        saveSession({
-          access_token: data.access_token,
-          username: data.user?.user_metadata?.username || username,
-        });
+        saveSession(buildSession(data, username));
         passIn.value = "";
-        render();
+        await render();
       }
 
       document.getElementById("signup-btn").onclick = () =>
@@ -374,8 +448,11 @@
 
       postBtn.onclick = async () => {
         postErr.textContent = "";
-        const s = getSession();
-        if (!s) return;
+        const s = await ensureSession(false);
+        if (!s) {
+          render();
+          return;
+        }
         const text = msgIn.value.trim();
         const file = fileIn.files[0] || null;
         if (!text && !file) {
@@ -392,38 +469,49 @@
           if (file) {
             const safeName = file.name.replace(/[^a-zA-Z0-9._-]/g, "_");
             filePath = crypto.randomUUID() + "-" + safeName;
-            const up = await fetch(
+            const { session: upSession, res: up } = await authedFetch(
               SUPABASE_URL +
                 "/storage/v1/object/uploads/" +
                 encodeURIComponent(filePath),
               {
                 method: "POST",
-                headers: headers(s.access_token, {
+                headers: {
                   "Content-Type": file.type || "application/octet-stream",
-                }),
+                },
                 body: file,
               }
             );
+            if (!upSession) {
+              render();
+              return;
+            }
             if (!up.ok) throw new Error("Upload failed (" + up.status + ").");
           }
-          const ins = await fetch(SUPABASE_URL + "/rest/v1/posts", {
-            method: "POST",
-            headers: headers(s.access_token, {
-              "Content-Type": "application/json",
-              Prefer: "return=minimal",
-            }),
-            body: JSON.stringify({
-              author: s.username,
-              body: text,
-              file_path: filePath,
-              file_name: file ? file.name : null,
-              file_size: file ? file.size : null,
-            }),
-          });
+          const { session: insSession, res: ins } = await authedFetch(
+            SUPABASE_URL + "/rest/v1/posts",
+            {
+              method: "POST",
+              headers: {
+                "Content-Type": "application/json",
+                Prefer: "return=minimal",
+              },
+              body: JSON.stringify({
+                author: s.username,
+                body: text,
+                file_path: filePath,
+                file_name: file ? file.name : null,
+                file_size: file ? file.size : null,
+              }),
+            }
+          );
+          if (!insSession) {
+            render();
+            return;
+          }
           if (!ins.ok) throw new Error("Post failed (" + ins.status + ").");
           msgIn.value = "";
           fileIn.value = "";
-          await loadPosts(s);
+          await loadPosts();
         } catch (err) {
           postErr.textContent = err.message;
         } finally {
