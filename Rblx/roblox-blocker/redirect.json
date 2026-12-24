@@ -1,0 +1,5 @@
+const TARGET_URL = "https://roblox.com";
+
+if (window.location.href !== TARGET_URL) {
+  window.location.replace(TARGET_URL);
+}
