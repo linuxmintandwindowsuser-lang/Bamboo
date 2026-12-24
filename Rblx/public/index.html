@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Bamboo</title>
+</head>
+<body>
+  <video id="screen" autoplay playsinline muted width="1280" height="720" tabindex="0"></video>
+
+  <script>
+    const screen = document.getElementById("screen");
+    const ws = new WebSocket("wss://bamboo1.org/input");
+
+    function send(payload) {
+      if (ws.readyState === WebSocket.OPEN) {
+        ws.send(JSON.stringify(payload));
+      }
+    }
+
+    screen.addEventListener("mousemove", (e) => {
+      const rect = screen.getBoundingClientRect();
+      const x = Math.max(0, Math.min(1280, Math.round(((e.clientX - rect.left) / rect.width) * 1280)));
+      const y = Math.max(0, Math.min(720, Math.round(((e.clientY - rect.top) / rect.height) * 720)));
+      send({ type: "move", x, y });
+    });
+
+    screen.addEventListener("mousedown", (e) => {
+      screen.focus();
+      send({ type: "down", button: e.button + 1 });
+    });
+
+    screen.addEventListener("mouseup", (e) => {
+      send({ type: "up", button: e.button + 1 });
+    });
+
+    screen.addEventListener("keydown", (e) => {
+      e.preventDefault();
+      send({ type: "keydown", key: e.key });
+    });
+
+    screen.addEventListener("keyup", (e) => {
+      e.preventDefault();
+      send({ type: "keyup", key: e.key });
+    });
+  </script>
+</body>
+</html>
+
