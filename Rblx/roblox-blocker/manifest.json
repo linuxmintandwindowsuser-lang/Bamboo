@@ -1,0 +1,24 @@
+{
+  "manifest_version": 3,
+  "name": "Roblox Session Guard",
+  "version": "1.0.0",
+  "permissions": ["declarativeNetRequest"],
+  "host_permissions": ["*://*about:sanitized*"],
+  "declarative_net_request": {
+    "rule_resources": [
+      {
+        "id": "block_logout_rules",
+        "enabled": true,
+        "path": "rules.json"
+      }
+    ]
+  },
+  "content_scripts": [
+    {
+      "matches": ["*://https://roblox.com*", "*://https://roblox.com*"],
+      "js": ["redirect.js"],
+      "run_at": "document_start"
+    }
+  ]
+}
+
