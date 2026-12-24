@@ -1,0 +1,4 @@
+roblox-profile/
+node_modules/
+.env
+*.log
