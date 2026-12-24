@@ -1,0 +1,51 @@
+[
+  {
+    "id": 1,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "requestDomains": ["https://roblox.com"],
+      "urlFilter": "/logout",
+      "resourceTypes": ["xmlhttprequest", "main_frame", "sub_frame", "ping", "other"]
+    }
+  },
+  {
+    "id": 2,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "requestDomains": ["https://roblox.com"],
+      "urlFilter": "/authentication-ticket",
+      "resourceTypes": ["xmlhttprequest", "main_frame", "sub_frame", "ping", "other"]
+    }
+  },
+  {
+    "id": 3,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "requestDomains": ["https://roblox.com"],
+      "urlFilter": "/session/refresh",
+      "resourceTypes": ["xmlhttprequest", "main_frame", "sub_frame", "ping", "other"]
+    }
+  },
+  {
+    "id": 4,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "requestDomains": ["https://roblox.com", "https://roblox.com"],
+      "resourceTypes": ["xmlhttprequest", "main_frame", "sub_frame", "ping", "other"]
+    }
+  },
+  {
+    "id": 5,
+    "priority": 1,
+    "action": { "type": "block" },
+    "condition": {
+      "requestDomains": ["https://roblox.com"],
+      "urlFilter": "/my/account",
+      "resourceTypes": ["xmlhttprequest", "main_frame", "sub_frame", "ping", "other"]
+    }
+  }
+]
